@@ -31,6 +31,9 @@
  * - QUIC 探测由 5 个 URL 精简为 3 个（去掉重复的 Cloudflare 域名）
  * - 出口 proxycheck 与 IP 源查询并行
  * - 建议在小组件环境变量设置 LMT / AI（如 LMT=国际媒体，AI=AI），可跳过策略探测
+ *
+ * 优化版 v2（2026-11-26）：去掉 setTimeout / clearTimeout——Egern 小组件运行环境
+ * 没有定时器，上一版调用即抛错导致整个小组件白屏；延迟测速改为直接取第一个成功结果
  */
 
 export default async function (ctx) {
@@ -258,56 +261,9 @@ export default async function (ctx) {
     });
   }
 
-  // raceFirstOk：取第一个成功的 ok 结果；成功后留 graceMs 宽限，
-  // 让稍晚完成但更快的探测也有机会参与取最小值（用于延迟测速）。
-  function raceFirstOk(promises, graceMs) {
-    return new Promise(function (resolve) {
-      const total = promises.length;
-      const oks = [];
-      let settled = 0;
-      let timer = null;
-      let done = false;
-
-      function finish() {
-        if (done) return;
-        done = true;
-        if (timer) clearTimeout(timer);
-        oks.sort(function (a, b) {
-          return a.ms - b.ms;
-        });
-        resolve(oks.length > 0 ? oks[0] : null);
-      }
-
-      if (total === 0) {
-        finish();
-        return;
-      }
-
-      promises.forEach(function (p) {
-        Promise.resolve(p)
-          .then(function (item) {
-            if (done) return;
-            settled += 1;
-            if (item && item.ok && item.ms > 0) {
-              oks.push(item);
-              if (!timer) {
-                if (!graceMs) {
-                  finish();
-                  return;
-                }
-                timer = setTimeout(finish, graceMs);
-              }
-            }
-            if (settled === total) finish();
-          })
-          .catch(function () {
-            if (done) return;
-            settled += 1;
-            if (settled === total) finish();
-          });
-      });
-    });
-  }
+  // 注意：上一版的 raceFirstOk 用了 setTimeout 做 200ms 宽限，但 Egern 小组件
+  // 运行环境没有 setTimeout，调用即抛错导致整个小组件白屏，已删除；
+  // 延迟测速改用下面的 raceFirstMatch 直接取第一个成功结果。
 
   // ---- 优化版：4 个请求配置函数合并为一个 ----
   function buildRequestOptions(opts) {
@@ -1042,16 +998,19 @@ export default async function (ctx) {
   }
 
   async function measureLatencySet(urls, direct) {
-    // 优化版：只取最快延迟，不必等最慢的 URL；
-    // 第一个成功后留 200ms 宽限，让稍晚完成但更快的探测也有机会胜出
-    const best = await raceFirstOk(
+    // 优化版：只取最先成功的延迟，不必等最慢的 URL
+    // （Egern 小组件环境没有 setTimeout，不能用定时器做宽限等待，
+    // 因此直接取第一个成功的结果，不再等 200ms 收集更快的）
+    const outcome = await raceFirstMatch(
       urls.map(function (url) {
         return latencyProbe(url, direct);
       }),
-      200
+      function (item) {
+        return Boolean(item && item.ok && item.ms > 0);
+      }
     );
 
-    if (!best) {
+    if (!outcome.matched) {
       return {
         ok: false,
         ms: 0,
@@ -1061,8 +1020,8 @@ export default async function (ctx) {
 
     return {
       ok: true,
-      ms: best.ms,
-      target: best.url
+      ms: outcome.matched.ms,
+      target: outcome.matched.url
     };
   }
 
