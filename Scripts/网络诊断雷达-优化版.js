@@ -34,6 +34,12 @@
  *
  * 优化版 v2（2026-11-26）：去掉 setTimeout / clearTimeout——Egern 小组件运行环境
  * 没有定时器，上一版调用即抛错导致整个小组件白屏；延迟测速改为直接取第一个成功结果
+ *
+ * 优化版 v3（2026-11-26）：为 Egern 小组件脚本默认 10 秒超时减负——正文检查只对
+ * 7 个确实会“200 + 正文报错”的服务做（Gemini / YouTube / Disney+ / Spotify /
+ * Prime / ChatGPT / Claude），其余只看状态码；DNS 恢复原版两次并行探测
+ * （失败不顺序重试）。另建议把脚本 timeout 改为 30 秒、并在小组件 env 设置
+ * LMT=国际媒体、AI=AI 跳过策略探测，见交付说明。
  */
 
 export default async function (ctx) {
@@ -385,6 +391,19 @@ export default async function (ctx) {
     prime: [/not available in your location/i]
   };
 
+  // v3：只有这些服务会“返回 200、报错写在正文里”，才值得花时间下载正文检查；
+  // Netflix（靠 404）、DeepSeek / Grok / Perplexity / TikTok 只看状态码即可，
+  // 省下每次刷新下载 12 个完整首页的时间（Egern 小组件脚本默认只有 10 秒超时）
+  const SERVICE_NEED_BODY_CHECK = {
+    gemini: 1,
+    youtube: 1,
+    disney: 1,
+    spotify: 1,
+    prime: 1,
+    chatgpt: 1,
+    claude: 1
+  };
+
   async function getServiceStatus(url, servicePolicy, serviceId) {
     const startedAt = Date.now();
 
@@ -400,6 +419,11 @@ export default async function (ctx) {
       // 仅 2xx 视为连通：404（Netflix 无版权）、403（地区锁）都算未解锁
       if (status < 200 || status >= 300) {
         return { ok: false, status: status, ms: ms };
+      }
+
+      // 不需要正文检查的服务：2xx 即判为已解锁，不下载正文
+      if (!SERVICE_NEED_BODY_CHECK[clean(serviceId || "").toLowerCase()]) {
+        return { ok: true, status: status, ms: ms };
       }
 
       // 正文关键字检查：只读前 200KB，报错文案通常在首屏 HTML 里
@@ -796,14 +820,12 @@ export default async function (ctx) {
   }
 
   async function getDNSVerified() {
-    // 优化版：原来两次完全相同的探测只取其一，改为一次，失败再补一次
-    let firstProbe = await probeEDNSResolver();
-
-    if (!firstProbe || !firstProbe.ok || !firstProbe.ip) {
-      firstProbe = await probeEDNSResolver();
-    }
-
-    const results = [firstProbe];
+    // v3：恢复原版的两次并行探测——顺序重试在失败时多占一轮时间，
+    // 并行两次只花一轮的时间，小组件默认 10 秒超时下并行更划算
+    const results = await Promise.all([
+      probeEDNSResolver(),
+      probeEDNSResolver()
+    ]);
 
     const valid = results.filter(function (item) {
       return item && item.ok && item.ip;
