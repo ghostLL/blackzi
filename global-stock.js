@@ -79,9 +79,13 @@ function trendChart(tr, w, h, o) {
   const X = (i) => ((i / (total - 1)) * (w - 2) + 1).toFixed(1);
   const Y = (v) => (h - 1 - ((v - lo + pad) / (hi - lo + pad * 2)) * (h - 2)).toFixed(1);
   const line = pts.map((p, i) => X(i) + ',' + Y(p.c)).join(' ');
-  const avgPts = pts.filter((p) => p.avg > 0);
-  const avg = avgPts.length > 1
-    ? `<polyline points='${avgPts.map((p) => X(pts.indexOf(p)) + ',' + Y(p.avg)).join(' ')}' fill='none' stroke='rgb(245,166,35)' stroke-width='0.8'/>` : '';
+  // 均价线：只画落在价格区间附近的点，异常值断开，避免尖刺
+  let avg = '', seg = [];
+  const flush = () => { if (seg.length > 1) avg += `<polyline points='${seg.join(' ')}' fill='none' stroke='rgb(245,166,35)' stroke-width='0.8'/>`; seg = []; };
+  pts.forEach((p, i) => {
+    if (p.avg >= lo - pad && p.avg <= hi + pad) seg.push(X(i) + ',' + Y(p.avg)); else flush();
+  });
+  flush();
   const base = tr.preClose
     ? `<line x1='0' x2='${w}' y1='${Y(tr.preClose)}' y2='${Y(tr.preClose)}' stroke='rgb(142,142,147)' stroke-width='0.7' stroke-dasharray='3,2'/>` : '';
   const area = `<polygon points='1,${h - 1} ${line} ${X(pts.length - 1)},${h - 1}' fill='${col}' fill-opacity='0.15'/>`;
@@ -183,7 +187,7 @@ export default async function (ctx) {
             { type: 'text', text: q.code, font: { size: 10 }, textColor: GRAY }, { type: 'spacer' } ] },
         ] },
         { type: 'spacer' },
-        chartPanel(q, compact ? 72 : 88, compact ? 22 : 26),
+        chartPanel(q, compact ? 120 : 150, compact ? 24 : 32),
         { type: 'spacer' },
         { type: 'stack', direction: 'column', gap: 2, width: 78, children: [
           { type: 'stack', direction: 'row', children: [{ type: 'spacer' },
@@ -235,7 +239,7 @@ export default async function (ctx) {
       { type: 'stack', direction: 'row', children: [
         { type: 'text', text: fmt(q0.price), font: { size: 22, weight: 'bold' }, textColor: c0, minScale: 0.6, maxLines: 1 },
         { type: 'spacer' } ] },
-      chartPanel(q0, 112, 36, 10),
+      chartPanel(q0, 132, 40, 10),
       mini(gl[0]), mini(gl.find((q) => q.id === '100.NDX') || gl[1]),
     ].filter(Boolean) };
   }
@@ -251,7 +255,7 @@ export default async function (ctx) {
           { type: 'spacer' }, pill(pctText(q), c, 10) ] },
         { type: 'stack', direction: 'row', alignItems: 'center', children: [
           { type: 'text', text: fmt(q.price), font: { size: 13, weight: 'bold' }, textColor: c, maxLines: 1, minScale: 0.65 },
-          { type: 'spacer' }, chart(q, 52, 16) ] },
+          { type: 'spacer' }, chart(q, 64, 18) ] },
       ] };
     };
     const col = (title, list) => ({ type: 'stack', direction: 'column', gap: 4, flex: 1, children: [
