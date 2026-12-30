@@ -114,6 +114,48 @@ function kline(all, w, h, o) {
   return { type: 'image', src: 'data:image/svg+xml,' + svg, width: w, height: h };
 }
 
+
+// 周期走势线（休市时）：收盘价折线+面积，颜色按周期涨跌，虚线为期初价
+function periodChart(kl, w, h, o) {
+  if (!kl || kl.length < 2) return { type: 'stack', width: w, height: h, children: [] };
+  const step = Math.max(1, Math.floor(kl.length / 140));
+  const pts = kl.filter((_, i) => i % step === 0 || i === kl.length - 1);
+  const up = pts[pts.length - 1].c >= pts[0].c;
+  const col = rgb(up ? o.up : o.down);
+  const hi = Math.max(...pts.map((p) => p.c)), lo = Math.min(...pts.map((p) => p.c));
+  const pad = (hi - lo) * 0.1 || 1;
+  const X = (i) => ((i / (pts.length - 1)) * (w - 2) + 1).toFixed(1);
+  const Y = (v) => (h - 1 - ((v - lo + pad) / (hi - lo + pad * 2)) * (h - 2)).toFixed(1);
+  const line = pts.map((p, i) => X(i) + ',' + Y(p.c)).join(' ');
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}'>` +
+    `<polygon points='1,${h - 1} ${line} ${w - 1},${h - 1}' fill='${col}' fill-opacity='0.15'/>` +
+    `<line x1='0' x2='${w}' y1='${Y(pts[0].c)}' y2='${Y(pts[0].c)}' stroke='rgb(142,142,147)' stroke-width='0.7' stroke-dasharray='3,2'/>` +
+    `<polyline points='${line}' fill='none' stroke='${col}' stroke-width='1.3' stroke-linejoin='round'/></svg>`;
+  return { type: 'image', src: 'data:image/svg+xml,' + svg, width: w, height: h };
+}
+
+// 是否开盘时段（北京时间）。美股按夏令时近似：3月第二个周日–11月第一个周日 21:30开，否则22:30开
+function isOpen(secid, now) {
+  const bj = new Date(now.getTime() + (8 * 60 + now.getTimezoneOffset()) * 60000);
+  const day = bj.getDay(), mins = bj.getHours() * 60 + bj.getMinutes();
+  const weekday = day >= 1 && day <= 5;
+  if (secid.startsWith('1.') || secid.startsWith('0.')) return weekday && mins >= 565 && mins <= 905; // A股 9:25-15:05
+  if (secid === '100.HSI' || secid === '100.HSCE' || secid === '100.HSTECH') return weekday && mins >= 565 && mins <= 965; // 港股
+  if (['100.DJIA', '100.NDX', '100.SPX', '100.IXIC'].includes(secid)) {
+    const y = bj.getFullYear();
+    const nthSun = (m, n) => { const d = new Date(y, m, 1); return 1 + ((7 - d.getDay()) % 7) + (n - 1) * 7; };
+    const dstStart = new Date(y, 2, nthSun(2, 2)), dstEnd = new Date(y, 10, nthSun(10, 1));
+    const dst = bj >= dstStart && bj < dstEnd;
+    const open = dst ? 21 * 60 + 25 : 22 * 60 + 25, close = dst ? 4 * 60 + 5 : 5 * 60 + 5;
+    if (mins >= open) return weekday; // 当晚开盘（周一至周五晚）
+    if (mins <= close) return day >= 2 && day <= 6; // 次日凌晨（周二至周六）
+    return false;
+  }
+  if (secid === '100.N225' || secid === '100.KS11') return weekday && mins >= 475 && mins <= 875; // 日韩
+  if (secid === '100.FTSE' || secid === '100.GDAXI') return (weekday && mins >= 955) || (day >= 2 && day <= 6 && mins <= 35); // 欧洲
+  return weekday && mins >= 565 && mins <= 965;
+}
+
 export default async function (ctx) {
   const env = ctx.env || {};
   const UP = env.UP_COLOR || '#FF4D4F';
@@ -121,6 +163,8 @@ export default async function (ctx) {
   const GRAY = '#8E8E93';
   const days = Number(env.DAYS) || 30;
   const chartType = env.CHART_TYPE === '日K' ? '日K' : '分时';
+  const PERIOD_DAYS = { '一周': 6, '一个月': 23, '一年': 250 };
+  const periodName = PERIOD_DAYS[env.PERIOD] ? env.PERIOD : '一个月';
   const refreshMin = Number(env.REFRESH) || 10;
   const parse = (s, dft) => (s || dft).split(',').map((x) => x.trim()).filter(Boolean);
   const cnIds = parse(env.CN_INDEXES, '1.000001,0.399001,0.399006');
@@ -148,10 +192,23 @@ export default async function (ctx) {
   }
   const shown = cn.concat(gl);
   const kmap = {};
-  await Promise.all(shown.map(async (q) => { kmap[q.id] = chartType === '日K' ? await getKline(ctx, q.id, days) : await getTrend(ctx, q.id); }));
-  const chart = (q, w, h) => chartType === '日K'
-    ? kline(kmap[q.id], w, h, { up: UP, down: DOWN })
-    : trendChart(kmap[q.id], w, h, { color: colorOf(q.pct) });
+  const now = new Date();
+  await Promise.all(shown.map(async (q) => {
+    if (chartType === '日K') { kmap[q.id] = { kind: 'k', data: await getKline(ctx, q.id, days) }; return; }
+    if (isOpen(q.id, now)) {
+      const tr = await getTrend(ctx, q.id);
+      const last = tr.pts[tr.pts.length - 1];
+      const fresh = last && (now - new Date(last.t.replace(' ', 'T') + '+08:00')) < 36 * 3600000;
+      if (tr.pts.length > 1 && fresh) { kmap[q.id] = { kind: 'trend', data: tr }; return; }
+    }
+    kmap[q.id] = { kind: 'period', data: await getKline(ctx, q.id, PERIOD_DAYS[periodName]) };
+  }));
+  const chart = (q, w, h) => {
+    const m = kmap[q.id] || {};
+    if (m.kind === 'trend') return trendChart(m.data, w, h, { color: colorOf(q.pct) });
+    if (m.kind === 'period') return periodChart(m.data, w, h, { up: UP, down: DOWN });
+    return kline(m.data, w, h, { up: UP, down: DOWN });
+  };
   const q0 = cn[0] || gl[0];
 
   const pill = (text, color, size) => ({
@@ -199,7 +256,7 @@ export default async function (ctx) {
   };
   const footer = {
     type: 'stack', direction: 'row', children: [
-      { type: 'text', text: '全球股市 · ' + chartType, font: { size: 'caption2', weight: 'semibold' }, textColor: GRAY },
+      { type: 'text', text: '全球股市 · ' + (chartType === '日K' ? '日K' : '分时/近' + periodName), font: { size: 'caption2', weight: 'semibold' }, textColor: GRAY },
       { type: 'spacer' },
       { type: 'date', date: new Date().toISOString(), format: 'time', font: { size: 'caption2' }, textColor: GRAY },
     ],
