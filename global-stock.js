@@ -63,8 +63,8 @@ async function getTrend(ctx, secid) {
       const p = l.split(',');
       return { t: p[0], c: +p[2], avg: +p[7] };
     }).filter((x) => !isNaN(x.c) && x.c > 0);
-    return { preClose: Number(d.preClose) || 0, pts };
-  } catch (e) { return { preClose: 0, pts: [] }; }
+    return { preClose: Number(d.preClose) || 0, total: Number(d.trendsTotal) || pts.length, pts };
+  } catch (e) { return { preClose: 0, total: 0, pts: [] }; }
 }
 
 // 分时线迷你图：价格线+面积填充（涨跌色）+均价线（黄）+昨收虚线
@@ -75,7 +75,8 @@ function trendChart(tr, w, h, o) {
   const vals = pts.map((p) => p.c).concat(tr.preClose ? [tr.preClose] : []);
   const hi = Math.max(...vals), lo = Math.min(...vals);
   const pad = (hi - lo) * 0.1 || 1;
-  const X = (i) => ((i / (pts.length - 1)) * (w - 2) + 1).toFixed(1);
+  const total = Math.max(tr.total || pts.length, pts.length);
+  const X = (i) => ((i / (total - 1)) * (w - 2) + 1).toFixed(1);
   const Y = (v) => (h - 1 - ((v - lo + pad) / (hi - lo + pad * 2)) * (h - 2)).toFixed(1);
   const line = pts.map((p, i) => X(i) + ',' + Y(p.c)).join(' ');
   const avgPts = pts.filter((p) => p.avg > 0);
@@ -83,7 +84,7 @@ function trendChart(tr, w, h, o) {
     ? `<polyline points='${avgPts.map((p) => X(pts.indexOf(p)) + ',' + Y(p.avg)).join(' ')}' fill='none' stroke='rgb(245,166,35)' stroke-width='0.8'/>` : '';
   const base = tr.preClose
     ? `<line x1='0' x2='${w}' y1='${Y(tr.preClose)}' y2='${Y(tr.preClose)}' stroke='rgb(142,142,147)' stroke-width='0.7' stroke-dasharray='3,2'/>` : '';
-  const area = `<polygon points='1,${h - 1} ${line} ${w - 1},${h - 1}' fill='${col}' fill-opacity='0.15'/>`;
+  const area = `<polygon points='1,${h - 1} ${line} ${X(pts.length - 1)},${h - 1}' fill='${col}' fill-opacity='0.15'/>`;
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}'>${area}${base}${avg}` +
     `<polyline points='${line}' fill='none' stroke='${col}' stroke-width='1.3' stroke-linejoin='round'/></svg>`;
   return { type: 'image', src: 'data:image/svg+xml,' + svg, width: w, height: h };
