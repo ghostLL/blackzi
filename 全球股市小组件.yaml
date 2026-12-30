@@ -1,6 +1,6 @@
 name: "全球股市"
 
-description: "国内+国外指数小组件：卡片风格，红涨绿跌，迷你日K，支持小/中/大尺寸与锁屏。数据来自东方财富。设计参考 jadkg/egern「A股走势」。"
+description: "国内+国外指数小组件：卡片风格，红涨绿跌，分时/日K，支持小/中/大尺寸与锁屏。数据来自东方财富。设计参考 jadkg/egern「A股走势」。"
 
 author: "小A"
 
@@ -24,11 +24,23 @@ env_schema:
 
     default_value: "100.HSI,100.DJIA,100.NDX,100.SPX"
 
+  CHART_TYPE:
+
+    name: "图表类型"
+
+    description: "分时=实时分时线（价格线+均价线+昨收基准线）；日K=蜡烛图。"
+
+    options:
+
+      - "分时"
+
+      - "日K"
+
   DAYS:
 
     name: "迷你K线根数"
 
-    description: "每行迷你日K显示的根数。"
+    description: "每行分时/日K显示的根数。"
 
     options:
 

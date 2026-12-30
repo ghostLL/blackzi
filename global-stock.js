@@ -5,7 +5,8 @@
 //   GLOBAL_INDEXES 国外指数，逗号分隔，默认 "100.HSI,100.DJIA,100.NDX,100.SPX"
 //                  常用：100.HSI 恒生、100.DJIA 道琼斯、100.NDX 纳斯达克、100.SPX 标普500、
 //                        100.N225 日经225、100.FTSE 富时100、100.GDAXI 德国DAX、100.KS11 韩国KOSPI
-//   DAYS           迷你K线根数，默认 30
+//   CHART_TYPE     图表类型：分时（实时分时线）/ 日K（蜡烛），默认 分时
+//   DAYS           迷你K线根数（日K模式），默认 30
 //   REFRESH        刷新间隔（分钟），默认 10
 //   UP_COLOR / DOWN_COLOR 涨跌颜色，默认红涨绿跌
 
@@ -50,6 +51,44 @@ async function getKline(ctx, secid, days) {
   } catch (e) { return []; }
 }
 
+// 实时分时：每行 时间,开,收,高,低,量,额,均价；preClose 为昨收基准
+async function getTrend(ctx, secid) {
+  try {
+    const url = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=' + secid +
+      '&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13&fields2=f51,f52,f53,f54,f55,f56,f57,f58&iscr=0&ndays=1';
+    const resp = await ctx.http.get(url);
+    const json = await resp.json();
+    const d = (json && json.data) || {};
+    const pts = (d.trends || []).map((l) => {
+      const p = l.split(',');
+      return { t: p[0], c: +p[2], avg: +p[7] };
+    }).filter((x) => !isNaN(x.c) && x.c > 0);
+    return { preClose: Number(d.preClose) || 0, pts };
+  } catch (e) { return { preClose: 0, pts: [] }; }
+}
+
+// 分时线迷你图：价格线+面积填充（涨跌色）+均价线（黄）+昨收虚线
+function trendChart(tr, w, h, o) {
+  const pts = (tr && tr.pts) || [];
+  if (pts.length < 2) return { type: 'stack', width: w, height: h, children: [] };
+  const col = rgb(o.color);
+  const vals = pts.map((p) => p.c).concat(tr.preClose ? [tr.preClose] : []);
+  const hi = Math.max(...vals), lo = Math.min(...vals);
+  const pad = (hi - lo) * 0.1 || 1;
+  const X = (i) => ((i / (pts.length - 1)) * (w - 2) + 1).toFixed(1);
+  const Y = (v) => (h - 1 - ((v - lo + pad) / (hi - lo + pad * 2)) * (h - 2)).toFixed(1);
+  const line = pts.map((p, i) => X(i) + ',' + Y(p.c)).join(' ');
+  const avgPts = pts.filter((p) => p.avg > 0);
+  const avg = avgPts.length > 1
+    ? `<polyline points='${avgPts.map((p) => X(pts.indexOf(p)) + ',' + Y(p.avg)).join(' ')}' fill='none' stroke='rgb(245,166,35)' stroke-width='0.8'/>` : '';
+  const base = tr.preClose
+    ? `<line x1='0' x2='${w}' y1='${Y(tr.preClose)}' y2='${Y(tr.preClose)}' stroke='rgb(142,142,147)' stroke-width='0.7' stroke-dasharray='3,2'/>` : '';
+  const area = `<polygon points='1,${h - 1} ${line} ${w - 1},${h - 1}' fill='${col}' fill-opacity='0.15'/>`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}'>${area}${base}${avg}` +
+    `<polyline points='${line}' fill='none' stroke='${col}' stroke-width='1.3' stroke-linejoin='round'/></svg>`;
+  return { type: 'image', src: 'data:image/svg+xml,' + svg, width: w, height: h };
+}
+
 // 蜡烛迷你图（SVG data URI）
 function kline(all, w, h, o) {
   if (!all || all.length < 2) return { type: 'stack', width: w, height: h, children: [] };
@@ -76,6 +115,7 @@ export default async function (ctx) {
   const DOWN = env.DOWN_COLOR || '#22C55E';
   const GRAY = '#8E8E93';
   const days = Number(env.DAYS) || 30;
+  const chartType = env.CHART_TYPE === '日K' ? '日K' : '分时';
   const refreshMin = Number(env.REFRESH) || 10;
   const parse = (s, dft) => (s || dft).split(',').map((x) => x.trim()).filter(Boolean);
   const cnIds = parse(env.CN_INDEXES, '1.000001,0.399001,0.399006');
@@ -103,7 +143,10 @@ export default async function (ctx) {
   }
   const shown = cn.concat(gl);
   const kmap = {};
-  await Promise.all(shown.map(async (q) => { kmap[q.id] = await getKline(ctx, q.id, days); }));
+  await Promise.all(shown.map(async (q) => { kmap[q.id] = chartType === '日K' ? await getKline(ctx, q.id, days) : await getTrend(ctx, q.id); }));
+  const chart = (q, w, h) => chartType === '日K'
+    ? kline(kmap[q.id], w, h, { up: UP, down: DOWN })
+    : trendChart(kmap[q.id], w, h, { color: colorOf(q.pct) });
   const q0 = cn[0] || gl[0];
 
   const pill = (text, color, size) => ({
@@ -114,7 +157,7 @@ export default async function (ctx) {
   const chartPanel = (q, w, h, radius) => ({
     type: 'stack', direction: 'row', alignItems: 'center', padding: [3, 4],
     backgroundColor: PANEL_BG, borderWidth: 1, borderColor: PANEL_BORDER, borderRadius: radius || 6,
-    children: [{ type: 'spacer' }, kline(kmap[q.id], w, h, { up: UP, down: DOWN }), { type: 'spacer' }],
+    children: [{ type: 'spacer' }, chart(q, w, h), { type: 'spacer' }],
   });
   const section = (t) => ({
     type: 'stack', direction: 'row', alignItems: 'center', gap: 4,
@@ -151,7 +194,7 @@ export default async function (ctx) {
   };
   const footer = {
     type: 'stack', direction: 'row', children: [
-      { type: 'text', text: '全球股市 · 日K', font: { size: 'caption2', weight: 'semibold' }, textColor: GRAY },
+      { type: 'text', text: '全球股市 · ' + chartType, font: { size: 'caption2', weight: 'semibold' }, textColor: GRAY },
       { type: 'spacer' },
       { type: 'date', date: new Date().toISOString(), format: 'time', font: { size: 'caption2' }, textColor: GRAY },
     ],
@@ -207,7 +250,7 @@ export default async function (ctx) {
           { type: 'spacer' }, pill(pctText(q), c, 10) ] },
         { type: 'stack', direction: 'row', alignItems: 'center', children: [
           { type: 'text', text: fmt(q.price), font: { size: 13, weight: 'bold' }, textColor: c, maxLines: 1, minScale: 0.65 },
-          { type: 'spacer' }, kline(kmap[q.id], 52, 16, { up: UP, down: DOWN }) ] },
+          { type: 'spacer' }, chart(q, 52, 16) ] },
       ] };
     };
     const col = (title, list) => ({ type: 'stack', direction: 'column', gap: 4, flex: 1, children: [
