@@ -168,7 +168,7 @@ export default async function (ctx) {
   const refreshMin = Number(env.REFRESH) || 10;
   const parse = (s, dft) => (s || dft).split(',').map((x) => x.trim()).filter(Boolean);
   const cnIds = parse(env.CN_INDEXES, '1.000001,0.399001,0.399006');
-  const glIds = parse(env.GLOBAL_INDEXES, '100.HSI,100.DJIA,100.NDX,100.SPX');
+  const glIds = parse(env.GLOBAL_INDEXES, '100.DJIA,100.NDX,100.SPX');
   const fam = ctx.widgetFamily || 'systemMedium';
   const refreshAfter = new Date(Date.now() + refreshMin * 60000).toISOString();
   const colorOf = (v) => (v > 0 ? UP : v < 0 ? DOWN : GRAY);
@@ -244,7 +244,7 @@ export default async function (ctx) {
             { type: 'text', text: q.code, font: { size: 10 }, textColor: GRAY }, { type: 'spacer' } ] },
         ] },
         { type: 'spacer' },
-        chartPanel(q, compact ? 120 : 150, compact ? 24 : 32),
+        chartPanel(q, compact ? 120 : 150, compact ? 24 : 28),
         { type: 'spacer' },
         { type: 'stack', direction: 'column', gap: 2, width: 78, children: [
           { type: 'stack', direction: 'row', children: [{ type: 'spacer' },
@@ -323,7 +323,7 @@ export default async function (ctx) {
   }
 
   // ---------- 大尺寸：国内全 + 国外全 + 页脚 ----------
-  return { type: 'widget', padding: 12, gap: 5, backgroundColor: bg, refreshAfter, children: [
+  return { type: 'widget', padding: [10, 12], gap: 4, backgroundColor: bg, refreshAfter, children: [
     section('🇨🇳 国内股市'), ...cn.map((q) => row(q)),
     section('🌍 国外股市'), ...gl.map((q) => row(q)),
     { type: 'spacer' }, footer,

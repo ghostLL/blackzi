@@ -22,7 +22,7 @@ env_schema:
 
     description: "英文逗号分隔。常用：100.HSI 恒生指数、100.DJIA 道琼斯、100.NDX 纳斯达克、100.SPX 标普500、100.N225 日经225、100.FTSE 富时100、100.GDAXI 德国DAX、100.KS11 韩国KOSPI。大尺寸全显示，中尺寸显示前3个。"
 
-    default_value: "100.HSI,100.DJIA,100.NDX,100.SPX"
+    default_value: "100.DJIA,100.NDX,100.SPX"
 
   CHART_TYPE:
 
