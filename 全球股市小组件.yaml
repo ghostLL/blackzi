@@ -1,0 +1,110 @@
+name: "全球股市"
+
+description: "国内+国外指数小组件：卡片风格，红涨绿跌，迷你日K，支持小/中/大尺寸与锁屏。数据来自东方财富。设计参考 jadkg/egern「A股走势」。"
+
+author: "小A"
+
+icon: "chart.line.uptrend.xyaxis"
+
+env_schema:
+
+  CN_INDEXES:
+
+    name: "国内指数"
+
+    description: "格式「市场.代码」，英文逗号分隔；1=沪市 0=深市。常用：1.000001 上证指数、0.399001 深证成指、0.399006 创业板指、1.000300 沪深300、1.000688 科创50。大尺寸全显示，中尺寸显示前3个。"
+
+    default_value: "1.000001,0.399001,0.399006"
+
+  GLOBAL_INDEXES:
+
+    name: "国外指数"
+
+    description: "英文逗号分隔。常用：100.HSI 恒生指数、100.DJIA 道琼斯、100.NDX 纳斯达克、100.SPX 标普500、100.N225 日经225、100.FTSE 富时100、100.GDAXI 德国DAX、100.KS11 韩国KOSPI。大尺寸全显示，中尺寸显示前3个。"
+
+    default_value: "100.HSI,100.DJIA,100.NDX,100.SPX"
+
+  DAYS:
+
+    name: "迷你K线根数"
+
+    description: "每行迷你日K显示的根数。"
+
+    options:
+
+      - "20"
+
+      - "30"
+
+      - "40"
+
+      - "50"
+
+  REFRESH:
+
+    name: "刷新间隔（分钟）"
+
+    description: "系统会根据此值建议刷新时间，实际刷新频率由 iOS 决定。"
+
+    options:
+
+      - "5"
+
+      - "10"
+
+      - "15"
+
+      - "30"
+
+      - "60"
+
+  UP_COLOR:
+
+    name: "上涨颜色"
+
+    description: "默认 #FF4D4F（红）。想要绿涨红跌，把上涨设为 #22C55E、下跌设为 #FF4D4F。"
+
+    options:
+
+      - "#FF4D4F"
+
+      - "#22C55E"
+
+      - "#F5A623"
+
+      - "#3B82F6"
+
+      - "#8B5CF6"
+
+  DOWN_COLOR:
+
+    name: "下跌颜色"
+
+    description: "默认 #22C55E（绿）。"
+
+    options:
+
+      - "#22C55E"
+
+      - "#FF4D4F"
+
+      - "#F5A623"
+
+      - "#3B82F6"
+
+      - "#8B5CF6"
+
+scriptings:
+
+  - generic:
+
+      name: "全球股市"
+
+      # 把 global-stock.js 上传到你的 GitHub 仓库后，将下面换成它的 raw 链接
+      script_url: "https://raw.githubusercontent.com/ghostLL/blackzi/main/global-stock.js"
+
+      timeout: 20
+
+widgets:
+
+  - name: "全球股市"
